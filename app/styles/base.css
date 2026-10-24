@@ -66,3 +66,7 @@ details[open] > :last-child {
         scroll-behavior: smooth;
     }
 }
+
+body {
+	font-family: var(--font-geist-sans), sans-serif;
+}
