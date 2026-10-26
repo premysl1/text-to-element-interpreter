@@ -1,15 +1,42 @@
-function createInterpreterError(error: string, code: string, start: number, end: number, query: string) {
+import createElementWithText from './createElementWithText';
+
+interface InterpreterError {
+  isNativeException?: boolean,
+  code: string,
+  start: number,
+  end: number,
+  query: string
+}
+
+interface InterpreterErrorResult {
+  info: string,
+  at: string
+}
+
+function createInterpreterError(obj: InterpreterError): InterpreterErrorResult {
+  const {isNativeException, code, start, end, query} = obj;
+  const type = isNativeException === true
+    ? `Native Exception`
+    : `Interpreter Error`;
+  const error = query.slice(start, end);
+  const highlighted = createElementWithText(`code`, error).outerHTML;
+
 	return {
-		error: `Interpreter Error: ${error}`,
-		code,
-		start,
-		end,
-		query
+		info: `${type}: ${code}`,
+    at: query.slice(0, start) + highlighted + query.slice(end)
 	};
 }
 
-function tokenizeQuery(query: string) {
-	const tokens = [];
+interface Token {
+	str: string,
+	start: number,
+	end: number
+};
+
+type Tokens = Token[];
+
+function tokenize(query: string): Tokens | InterpreterErrorResult {
+	const tokens: Token[] = [];
 	let i = 0;
 
 	while (i < query.length) {
@@ -19,27 +46,48 @@ function tokenizeQuery(query: string) {
 		}
 
 		const start = i;
+    let quoteStart: number | null = null;
 		let inQuotes = false;
 
 		while (i < query.length) {
 			const char = query[i];
 
-			if (inQuotes && char === `\\`) {
+      if (char === `"`) {
+        inQuotes = !inQuotes;
+
+        if (inQuotes) {
+          quoteStart = i;
+        }
+
+        if (!inQuotes && quoteStart !== null && quoteStart + 1 === i) {
+          return createInterpreterError({
+            code: `Empty Attribute Value`,
+            start: start,
+            end: query.length,
+            query: query
+          });
+        }
+
+        i++;
+
+        if (!inQuotes && query[i] !== undefined && /\S/.test(query[i])) {
+          return createInterpreterError({
+            code: `Trailing Characters After Attribute Value New`,
+            start: start,
+            end: query.length,
+            query: query
+          });
+        }
+
+        continue;
+      } else if (inQuotes && char === `\\`) {
 				const nextChar = query[i + 1];
 
 				if (nextChar === `\\` || nextChar === `"`) {
 					i += 2;
 					continue;
 				}
-			}
-
-			if (char === `"`) {
-				inQuotes = !inQuotes;
-				i++;
-				continue;
-			}
-
-			if (!inQuotes && /\s/.test(char)) {
+			} else if (!inQuotes && /\s/.test(char)) {
 				break;
 			}
 
@@ -47,26 +95,25 @@ function tokenizeQuery(query: string) {
 		}
 
 		if (inQuotes) {
-			return createInterpreterError(
-        `UNCLOSED QUOTE`,
-				`Unclosed quoted value.`,
-				start,
-				query.length,
-				query
-			);
+      return createInterpreterError({
+        code: `Unclosed Quote Attribute Value`,
+        start: start,
+        end: query.length,
+        query: query
+      });
 		}
 
-		tokens.push({
-			raw: query.slice(start, i),
-			start,
-			end: i
-		});
+    tokens.push({
+        str: query.slice(start, i),
+        start,
+        end: i
+    });
 	}
 
 	return tokens;
 }
 
-function decodeAttribute(value: string) {
+function decodeAttribute(value: string): string {
 	let decodedValue = ``;
 
 	for (let i = 0; i < value.length; i++) {
@@ -91,27 +138,19 @@ function decodeAttribute(value: string) {
 	return decodedValue;
 }
 
-interface Token {
-	raw: string,
-	start: number,
-	end: number
-};
+interface Attribute {
+  name: string,
+  value: string,
+  token: Token
+}
 
-type Tokens = Token[];
+interface Spec {
+  tag: string,
+  classes: string[],
+  attributes: Attribute[]
+}
 
-function parse(query: string, tokens: Tokens) {
-  interface Attribute {
-    name: string,
-    value: string,
-    token: Token
-  }
-
-  interface Spec {
-    tag: string,
-    classes: string[],
-    attributes: Attribute[]
-  }
-
+function parse(query: string, tokens: Tokens): Spec | InterpreterErrorResult {
 	const spec: Spec = {
 		tag: `p`,
 		classes: [],
@@ -123,180 +162,174 @@ function parse(query: string, tokens: Tokens) {
   let hasClassToken = false;
 
 	for (const token of tokens) {
-		const { raw, start, end } = token;
+		const { str, start, end } = token;
 
-		if (raw.startsWith(`/`)) {
-			if (hasTagToken) {
-				return createInterpreterError(
-          `MULTIPLE TAGS`,
-					`Only one element name is allowed.`,
-					start,
-					end,
-					query
-				);
-			}
-
-			const tag = raw.slice(1);
-
-			if (!tag || tag.includes(`"`)) {
-				return createInterpreterError(
-          `INVALID TAG`,
-					`Invalid or empty element name.`,
-					start,
-					end,
-					query
-				);
-			}
-
-			spec.tag = tag;
-			hasTagToken = true;
-			continue;
-		}
-
-		if (raw.startsWith(`.`)) {
-			const classes = raw.slice(1).split(`.`);
-
-			if (classes.some(className => !className)) {
-				return createInterpreterError(
-          `Invalid Class Token`,
-					`Double dot sequence "..", inside a class token is invalid.`,
-					start,
-					end,
-					query
-				);
-			} else if (classes.some(className => /\s/.test(className))) {
-				return createInterpreterError(
-          `Invalid Class Token`,
-					`Whitespace inside a class token is invalid.`,
-					start,
-					end,
-					query
-				);
-			}
-
-			spec.classes.push(...classes);
-			continue;
-		}
-
-		const quoteIndex = raw.indexOf(`"`);
-
-		let name: string;
-		let value = ``;
-
-		if (quoteIndex === -1) {
-			name = raw;
-		} else {
-			name = raw.slice(0, quoteIndex);
-
-			if (!name || !raw.endsWith(`"`)) {
-				return createInterpreterError(
-          `INVALID ATTRIBUTE`,
-					`Invalid attribute syntax.`,
-					start,
-					end,
-					query
-				);
-			}
-
-			const rawValue = raw.slice(quoteIndex + 1, -1);
-
-			if (!rawValue) {
-				return createInterpreterError(
-          `EMPTY VALUE`,
-					`Attribute values cannot be empty.`,
-					start,
-					end,
-					query
-				);
-			}
-
-			value = decodeAttribute(rawValue);
-		}
-
-		if (name.includes(`"`)) {
-			return createInterpreterError(
-        `INVALID ATTRIBUTE`,
-				`Unexpected quote in attribute name.`,
-				start,
-				end,
-				query
-			);
-		}
-
-		const normalizedName = name.toLowerCase();
-
-		if (attributeNames.has(normalizedName)) {
-			return createInterpreterError(
-        `DUPLICATE ATTRIBUTE`,
-				`Duplicate attribute "${name}".`,
-				start,
-				end,
-				query
-			);
-		}
-
-		attributeNames.add(normalizedName);
-
-		if (normalizedName === `class`) {
-      return createInterpreterError(
-        `ATTRIBUTE CLASS`,
-        `Attribute classes are invalid.`,
-        token.start,
-        token.end,
+    function shorthandCreateInterpreterError(code: string) {
+      return createInterpreterError({
+        code,
+        start,
+        end,
         query
-      );
-		}
+      });
+    }
 
-		spec.attributes.push({name, value, token});
-	}
+		if (str.startsWith(`/`)) {
+			if (!hasTagToken) {
+        hasTagToken = true;
+			} else {
+				return shorthandCreateInterpreterError(
+          `Multiple Tags`
+				);
+      }
+
+			if (str.length === 1) {
+				return shorthandCreateInterpreterError(
+          `Empty Tag Token`
+				);
+			}
+
+			spec.tag = str.replace(`/`, ``);
+			continue;
+		} else if (str.startsWith(`.`)) {
+      if (!hasClassToken) {
+        hasClassToken = true;
+      } else {
+        return shorthandCreateInterpreterError(
+          `Multiple Class Tokens`
+				);
+      }
+
+      if (str.length === 1) {
+				return shorthandCreateInterpreterError(
+          `Empty Class Token`
+				);
+			} else if (str.includes(`..`)) {
+        return shorthandCreateInterpreterError(
+          `Double Dot Class Sequence`
+				);
+			} else if (str.endsWith(`.`)) {
+        return shorthandCreateInterpreterError(
+          `Trailing Dot Class Token`
+				);
+      }
+
+      const classes = str.replace(`.`, ``).split(`.`).filter(className => !!className.length);
+
+      if (classes.length === [...new Set(classes)].length) {
+        spec.classes.push(...classes);
+        continue;
+      } else {
+        return shorthandCreateInterpreterError(
+          `Duplicate Classes`
+				);
+      }
+		} else {
+      type UniqueAttributeName =
+        | { ok: true; normalizedName: string }
+        | { ok: false; error: InterpreterErrorResult };
+
+      function isNameUnique(name: string): UniqueAttributeName {
+        const normalizedName = name.toLowerCase();
+
+        if (!attributeNames.has(normalizedName)) {
+          attributeNames.add(normalizedName);
+          return {ok: true, normalizedName};
+        } else {
+          return {ok: false, error: shorthandCreateInterpreterError(`Duplicate Attribute Name`)};
+        }
+      }
+
+      if (!str.includes(`"`)) {
+        const uniqueness = isNameUnique(str);
+
+        if (!uniqueness.ok) {
+          return uniqueness.error;
+        } else if (uniqueness.normalizedName === `class`) {
+          return shorthandCreateInterpreterError(
+            `Class Attribute`
+          );
+        }
+
+        spec.attributes.push({name: str, value: ``, token});
+      } else if (str.startsWith(`"`) && str.endsWith(`"`)) {
+        return shorthandCreateInterpreterError(
+          `Unnamed Attribute`
+        );
+      } else {
+        const quoteIdx = str.indexOf(`"`);
+        const name = str.slice(0, quoteIdx);
+        const uniqueness = isNameUnique(name);
+
+        if (!uniqueness.ok) {
+          return uniqueness.error;
+        } else if (uniqueness.normalizedName === `class`) {
+          return shorthandCreateInterpreterError(
+            `Class Attribute`
+          );
+        }
+
+        const value = str.slice(quoteIdx + 1, -1);
+
+        spec.attributes.push({name, value: decodeAttribute(value), token});
+      }
+    }
+  }
 
 	return spec;
 }
 
-export default function makeElementFrom(query: string) {
-	const tokens = tokenizeQuery(query);
+export default function makeElementFrom(query: string): Element | InterpreterErrorResult {
+	const tokens = tokenize(query);
 
-	if (!Array.isArray(tokens)) return tokens;
+	if (!Array.isArray(tokens)) {
+    return tokens;
+  }
 
 	const spec = parse(query, tokens);
 
-  if (`error` in spec) return spec;
+  if (`info` in spec) {
+    return spec;
+  }
 
 	let element: Element;
 
 	try {
 		element = document.createElement(spec.tag);
+	} catch (error) {
+			if (!(error instanceof DOMException)) throw error;
 
-		if (spec.classes.length) {
-			element.classList.add(...spec.classes);
-		}
-
-		for (const { name, value, token } of spec.attributes) {
-			try {
-				element.setAttribute(name, value);
-			} catch {
-				return createInterpreterError(
-          `INVALID ATTRIBUTE`,
-					`Invalid attribute name "${name}".`,
-					token.start,
-					token.end,
-					query
-				);
-			}
-		}
-	} catch {
 		const token = tokens.find(token =>
-			token.raw === `/${spec.tag}`
+			token.str === `/${spec.tag}`
 		);
 
-		return createInterpreterError(
-      `Invalid Tag Token`,
-			`Tag token name "${spec.tag}" is invalid.`,
-			token?.start ?? 0,
-			token?.end ?? query.length,
-			query
-		);
+		return createInterpreterError({
+      isNativeException: true,
+      code: `Invalid Tag Name`,
+			start: token?.start ?? 0,
+			end: token?.end ?? query.length,
+			query: query
+		});
 	}
+
+  if (!!spec.classes.length) {
+    element.classList.add(...spec.classes);
+  }
+
+  for (const { name, value, token } of spec.attributes) {
+    try {
+      element.setAttribute(name, value);
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+
+      return createInterpreterError({
+        isNativeException: true,
+        code: `Invalid Attribute Name`,
+        start: token.start,
+        end: token.end,
+        query
+      });
+    }
+  }
 
 	return element;
 }
