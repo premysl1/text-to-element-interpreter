@@ -8,12 +8,12 @@ interface InterpreterError {
   query: string
 }
 
-interface InterpreterErrorResult {
+interface InterpreterErrorMessage {
   info: string,
   at: string
 }
 
-function createInterpreterError(obj: InterpreterError): InterpreterErrorResult {
+function createInterpreterError(obj: InterpreterError): InterpreterErrorMessage {
   const {isNativeException, code, start, end, query} = obj;
   const type = isNativeException === true
     ? `Native Exception`
@@ -35,7 +35,7 @@ interface Token {
 
 type Tokens = Token[];
 
-function tokenize(query: string): Tokens | InterpreterErrorResult {
+function tokenize(query: string): Tokens | InterpreterErrorMessage {
 	const tokens: Token[] = [];
 	let i = 0;
 
@@ -62,8 +62,8 @@ function tokenize(query: string): Tokens | InterpreterErrorResult {
         if (!inQuotes && quoteStart !== null && quoteStart + 1 === i) {
           return createInterpreterError({
             code: `Empty Attribute Value`,
-            start: start,
-            end: query.length,
+            start: quoteStart,
+            end: i,
             query: query
           });
         }
@@ -71,10 +71,13 @@ function tokenize(query: string): Tokens | InterpreterErrorResult {
         i++;
 
         if (!inQuotes && query[i] !== undefined && /\S/.test(query[i])) {
+          const idx = query.indexOf(' ', i);
+          const lastCharacter = idx !== - 1 ? idx : query.length;
+
           return createInterpreterError({
-            code: `Trailing Characters After Attribute Value New`,
-            start: start,
-            end: query.length,
+            code: `Trailing Characters After Attribute Value`,
+            start: i,
+            end: lastCharacter,
             query: query
           });
         }
@@ -97,7 +100,7 @@ function tokenize(query: string): Tokens | InterpreterErrorResult {
 		if (inQuotes) {
       return createInterpreterError({
         code: `Unclosed Quote Attribute Value`,
-        start: start,
+        start: typeof quoteStart === `number` ? quoteStart : 0,
         end: query.length,
         query: query
       });
@@ -150,7 +153,7 @@ interface Spec {
   attributes: Attribute[]
 }
 
-function parse(query: string, tokens: Tokens): Spec | InterpreterErrorResult {
+function parse(query: string, tokens: Tokens): Spec | InterpreterErrorMessage {
 	const spec: Spec = {
 		tag: `p`,
 		classes: [],
@@ -226,7 +229,7 @@ function parse(query: string, tokens: Tokens): Spec | InterpreterErrorResult {
 		} else {
       type UniqueAttributeName =
         | { ok: true; normalizedName: string }
-        | { ok: false; error: InterpreterErrorResult };
+        | { ok: false; error: InterpreterErrorMessage };
 
       function isNameUnique(name: string): UniqueAttributeName {
         const normalizedName = name.toLowerCase();
@@ -278,7 +281,7 @@ function parse(query: string, tokens: Tokens): Spec | InterpreterErrorResult {
 	return spec;
 }
 
-export default function makeElementFrom(query: string): Element | InterpreterErrorResult {
+export default function makeElementFrom(query: string): Element | InterpreterErrorMessage {
 	const tokens = tokenize(query);
 
 	if (!Array.isArray(tokens)) {
