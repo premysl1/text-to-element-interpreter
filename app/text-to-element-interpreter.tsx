@@ -400,14 +400,10 @@ export function constructTreeFrom(branches:
   let branchPath: BranchPath = [root, branches[0]];
 
   root.branches.push(branches[0]);
-  // An implicit default <p> has no leading tag directive to consume. Only
-  // discard the first directive when the first branch came from a tag token.
+  // if first token is a tag token
   if (branches[0].tag.start !== -1) {
     directives.shift();
   }
-
-// if first tag is explicit, don't skip the first directive and push children to root
-// if first tag is implicit, don't skip the first directive and push children to root
 
   for (let i = 0; i < directives.length; i++) {
     const branch = branches[i + 1];
