@@ -1,16 +1,50 @@
 import createElementWithText from "./createElementWithText";
 
+export function createElementFrom(query: string): Element | InterpreterErrorMessage | (Element | InterpreterErrorMessage)[] {
+  if (query === ``
+  || /^[\s]+$/.test(query)) {
+    return document.createElement(`p`);
+  }
+
+  query = query.trim();
+
+  const tokens = tokenize(query);
+
+  if (`error` in tokens) {
+    return tokens;
+  }
+
+  const result = validate(tokens, query);
+
+  if (`error` in result) {
+    return result;
+  }
+
+  const branches = createBranches(tokens);
+  const tree = constructTreeFrom(branches, tokens, query);
+
+  if (`error` in tree) {
+    return tree;
+  }
+
+  if (tree.branches.length === 1) {
+    return transformTreeToDOM(tree.branches[0], query);
+  } else {
+    return tree.branches.map(branch => transformTreeToDOM(branch, query))
+  }
+}
+
 interface InterpreterError {
-  isNativeException?: boolean;
-  code: string;
-  start: number;
-  end: number;
-  query: string;
+  isNativeException?: boolean
+  code: string
+  start: number
+  end: number
+  query: string
 }
 
 interface InterpreterErrorMessage {
-  error: string;
-  at: string;
+  error: string
+  at: string
 }
 
 function createInterpreterError(
@@ -22,8 +56,7 @@ function createInterpreterError(
     query
   }: InterpreterError
 ): InterpreterErrorMessage {
-  const type =
-    isNativeException === true ? `Native Exception` : `Interpreter Error`;
+  const type = isNativeException ? `Native Exception` : `Interpreter Error`;
   const error = query.slice(start, end);
   const highlighted = createElementWithText(`code`, error).outerHTML;
 
@@ -34,14 +67,12 @@ function createInterpreterError(
 }
 
 interface Token {
-  string: string;
-  start: number;
-  end: number;
+  string: string
+  start: number
+  end: number
 }
 
-type Tokens = Token[];
-
-export function tokenize(query: string): Tokens | InterpreterErrorMessage {
+export function tokenize(query: string): Token[] | InterpreterErrorMessage {
   const tokens: Token[] = [];
   let i = 0;
   
@@ -72,16 +103,13 @@ export function tokenize(query: string): Tokens | InterpreterErrorMessage {
           i = match !== null ? i + match.index : query.length;
           break;
         } else if (char === `"`) {
-          const match = /\s/.exec(query.slice(i));
-          const lastWhitespace = match !== null
-            ? i + match.index
-            : query.length; 
+          const valueEnd = query.indexOf(`"`, i + 1);
 
-          if (query.slice(i + 1).indexOf(`"`) !== -1) {
+          if (valueEnd !== -1) {
             return createInterpreterError({
               code: `Unnamed Attribute Token`,
               start: i,
-              end: lastWhitespace + 1,
+              end: valueEnd + 1,
               query
             });
           } else {
@@ -127,7 +155,7 @@ export function tokenize(query: string): Tokens | InterpreterErrorMessage {
 
     if (inQuotes) {
       return createInterpreterError({
-        code: `Unclosed Or Unescaped Quote Attribute Token Value`,
+        code: `Unclosed Or Unescaped Quote In Attribute Token Value`,
         start: typeof quoteStart === `number` ? quoteStart : 0,
         end: query.length,
         query,
@@ -144,30 +172,8 @@ export function tokenize(query: string): Tokens | InterpreterErrorMessage {
   return tokens;
 }
 
-/*
-
-Tokenizer returns tokens or non-native errors.
-
-If tokenizer returned an error, it has returned one of these exclusive error types:
-  1. Unnamed Token Attribute
-  2. Unnamed And Unclosed Token Attribute
-  4. Duplicate Token Attribute Value
-  3. Unclosed Or Unescaped Quote Token Attribute Value
-
-1/ Attribute token is unnamed iff it includes double quotes ("") and it doesn't contain a character before their first occurence.
-E. g.
-  a. "value"
-  b. ""
-
-3/ Attribute token is "unclosed or unescaped" iff it is not unnamed and the count of double quotes ("") which aren't preceded by a backward slash (\) is odd.
-
-Attribute value is valid iff it contains a count of unescaped double quote (") character two times.
-
-*/
-
-export function validate(tokens: Token[], query: string) {
-  debugger;
-  let tagTokenHasClassToken = true;
+export function validate(tokens: Token[], query: string): {} | InterpreterErrorMessage {
+  let tagTokenHasClassToken = false;
   const attributesSet = new Set();
 
   for (const {string: token, start, end} of tokens) {
@@ -200,13 +206,13 @@ export function validate(tokens: Token[], query: string) {
         return createDefaultInterpreterError(`Empty Class Token`);
       }
       
-      const indexOfDoubleDot = query.indexOf(`..`, start);
+      const indexOfDoubleDot = token.indexOf(`..`);
 
       if (indexOfDoubleDot !== -1) {
         return createInterpreterError({
           code: `Double Dot Sequence Class Token`,
-          start: indexOfDoubleDot,
-          end: indexOfDoubleDot + `..`.length - 1,
+          start: start + indexOfDoubleDot,
+          end: start + indexOfDoubleDot + `..`.length,
           query
         });
       } else if (token.endsWith(`.`)) {
@@ -241,134 +247,79 @@ export function validate(tokens: Token[], query: string) {
       tagTokenHasClassToken = true;
     } else {
       if (token.includes(`"`)) {
-        const firstIndexOf = token.indexOf(`"`);
-        const lastIndexOf = token.lastIndexOf(`"`);
+        const firstQuote = token.indexOf(`"`);
+        const lastQuote = token.lastIndexOf(`"`);
 
-        if (lastIndexOf !== token.length - 1) {
+        if (lastQuote !== token.length - 1) {
           return createInterpreterError({
             code: `Trailing Characters After Attribute Value`,
-            start: lastIndexOf,
-            end: token.length,
+            start: start + lastQuote,
+            end: start + token.length,
             query,
           });
-        } else if (firstIndexOf - lastIndexOf === 1) {
+        } else if (lastQuote - firstQuote === 1) {
           return createInterpreterError({
             code: `Empty Attribute Value`,
-            start: firstIndexOf,
-            end: lastIndexOf + 1,
+            start: start + firstQuote,
+            end: start + lastQuote + 1,
             query
           });
         }
-
-        const validIs = isValid(token.slice(0, firstIndexOf), token.slice(0, firstIndexOf));
-
-        if (validIs) {
-          return validIs;
-        }
-      } else {
-        const validIs = isValid(token, token);
-
-        if (validIs) {
-          return validIs;
-        }
       }
 
-      function isValid(name: string, attribute: string) {
-        if (name === `class`) {
-          return createDefaultInterpreterError(`Class Attribute In Attribute Token`);
-        }
+      const valueStart = token.indexOf(`"`);
+      let attributeName = valueStart === -1
+        ? token
+        : token.slice(0, valueStart);
+      attributeName = attributeName.toLowerCase();
 
-        if (attributesSet.has(attribute)) {
-          return createDefaultInterpreterError(`Duplicate Attribute Name In Attribute token`);
-        }
+      if (attributeName === `class`) {
+        return createDefaultInterpreterError(`Class Attribute In Attribute Token`);
       }
 
-      attributesSet.add(token);
+      if (attributesSet.has(attributeName)) {
+        return createDefaultInterpreterError(`Duplicate Attribute Name In Attribute token`);
+      }
+
+      attributesSet.add(attributeName);
     }
   }
 
-  return `Success`;
+  return {};
 }
-
-/*
-
-/div .box model /p .text
-
-<div class="box" model>
-  <p class="text"></p>
-</div>
-
-/div .box model \p .text
-
-<div class="box" model>
-</div>
-<p> class="text"</p>
-
-\div .box model \p .text
-
-<div class="box" model>
-</div>
-<p class="text"></p>
-
-.box model \p .text
-
-<p class="box" model>
-</p>
-<p class="text"></p>
-
-1. tokenize
-2. validate
-3. create branches
-4. build tree
-5. append tree to the DOM
-
-*/
-
-export function createElementFrom(query: string): Element | InterpreterErrorMessage | (Element | InterpreterErrorMessage)[] {
-  query = query.trim();
-
-  let tokens = tokenize(query);
-
-  if (`error` in tokens) {
-    return tokens;
-  }
-
-  const result = validate(tokens, query);
-
-  if (result !== `Success`) {
-    return result;
-  }
-
-  const clearedTokens = tokens.map(token => token.string);
-  const branches = createBranches(clearedTokens);
-  const tagPath = clearedTokens.filter(token => /^[/\\]/.test(token)).join(``);
-  const tree = constructTreeFrom(branches, tagPath, query);
-
-  if (`error` in tree) {
-    return tree;
-  }
-
-  if (tree.branches.length === 1) {
-    return transformTreeToDOM(tree.branches[0], query);
-  } else {
-    return tree.branches.map(branch => transformTreeToDOM(branch, query))
-  }
-}
-
-// tag names = branches
 
 interface Branch {
-  tag: string,
-  classes: string,
-  attributes: string[],
+  tag: {
+	  name: string,
+	  start: number,
+	  end: number
+  },
+  classes: {
+    token: string,
+    start: number,
+    end: number
+  },
+  attributes: {
+    token: string,
+    start: number,
+    end: number
+  }[],
   branches: Branch[]
 }
 
-function createBranches(clearedTokens: string[]) {
-  function createBranch(tag = `p`): Branch {
+function createBranches(tokens: Token[]): Branch[] {
+  function createBranch({name = `p`, start = -1, end = -1} = {}): Branch {
     return {
-      tag,
-      classes: ``,
+      tag: {
+        name,
+        start,
+        end,
+      },
+      classes: {
+        token: ``,
+        start: -1,
+        end: -1
+      },
       attributes: [],
       branches: []
     }
@@ -377,18 +328,22 @@ function createBranches(clearedTokens: string[]) {
   const branches: Branch[] = [];
   let currentBranch!: Branch;
 
-  if (!/^[/\\]/.test(clearedTokens[0])) {
+  if (!/^[/\\]/.test(tokens[0].string)) {
     const branch = createBranch();
 
     branches.push(branch);
     currentBranch = branch;
   }
 
-  for (let i = 0; i < clearedTokens.length; i++) {
-    const token = clearedTokens[i];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
 
-    if (/^[/\\]/.test(token)) {
-      const tagNames = token.split(/[/\\]/).filter(Boolean);
+    if (/^[/\\]/.test(token.string)) {
+      const tagNames = [...token.string.matchAll(/[^/\\]+/g)].map(match => ({
+        name: match[0],
+        start: token.start + match.index,
+        end: token.start + match.index + match[0].length
+      }));
       const tokenBranches = tagNames.map(tag => {
         const branch = createBranch(tag);
 
@@ -397,15 +352,203 @@ function createBranches(clearedTokens: string[]) {
       });
 
       currentBranch = tokenBranches[0];
-    } else if (token.startsWith(`.`)) {
-      currentBranch.classes = token;
+    } else if (token.string.startsWith(`.`)) {
+      currentBranch.classes.token = token.string;
+      currentBranch.classes.start = token.start;
+      currentBranch.classes.end = token.end;
     } else {
-      currentBranch.attributes.push(token);
+      currentBranch.attributes.push({token: token.string, ...token});
     }
   }
 
   return branches;
 }
+
+interface Root {
+  tag: null,
+  classes: null,
+  attributes: null,
+  branches: Branch[]
+}
+
+export function constructTreeFrom(branches: 
+  Branch[],
+  tokens: Token[],
+  query: string
+): Root | InterpreterErrorMessage {
+  const tagTokens = tokens.filter(token => /^[/\\]/.test(token.string));
+  const directives = [];
+
+  for (const {string, start} of tagTokens) {
+    directives.push(
+      ...[...string.matchAll(/[/\\]+/g)].map(match => ({
+        directive: match[0],
+        start: start + match.index,
+        end: start + match.index + match[0].length
+      }))
+    );
+  }
+
+  const root: Root = {
+    tag: null,
+    classes: null,
+    attributes: null,
+    branches: []
+  }
+  let currentBranch = branches[0];
+  type BranchPath = [Root, Branch, ...Branch[]];
+  let branchPath: BranchPath = [root, branches[0]];
+
+  root.branches.push(branches[0]);
+  // An implicit default <p> has no leading tag directive to consume. Only
+  // discard the first directive when the first branch came from a tag token.
+  if (branches[0].tag.start !== -1) {
+    directives.shift();
+  }
+
+// if first tag is explicit, don't skip the first directive and push children to root
+// if first tag is implicit, don't skip the first directive and push children to root
+
+  for (let i = 0; i < directives.length; i++) {
+    const branch = branches[i + 1];
+
+    if (directives[i].directive === `/`) {
+      currentBranch.branches.push(branch);
+    } else {
+      const ascensions = directives[i].directive.length;
+
+      if (ascensions >= branchPath.length) {
+        return createInterpreterError({
+          code: `Tree Ascension Directive Went Below Root`,
+          start: directives[i].start,
+          end: directives[i].end,
+          query
+        });
+      }
+
+      branchPath.splice(-ascensions, ascensions);
+
+      let previousBranch = branchPath[branchPath.length - 1];
+
+      previousBranch.branches.push(branch);
+    }
+
+    currentBranch = branch;
+    branchPath.push(branch);
+  }
+
+  return root;
+}
+
+export function transformTreeToDOM(
+  {
+    tag,
+    classes,
+    attributes,
+    branches
+  }: Branch,
+  query: string
+): Element | InterpreterErrorMessage {
+  let element: Element;
+
+  try {
+    element = document.createElement(tag.name);
+  } catch (error) {
+    if (!(error instanceof DOMException)) {
+      throw error;
+    }
+
+    return createInterpreterError({
+      isNativeException: true,
+      code: `Invalid Tag Name`,
+      start: tag.start,
+      end: tag.end,
+      query
+    });
+  }
+
+  if (classes.token.length) {
+    const classNames = classes.token.split(`.`).filter(Boolean);
+  
+    element.classList.add(...classNames);
+  }
+
+  for (const {token, start, end} of attributes) {
+    const valueStart = token.indexOf(`"`);
+    let attributeName = token; 
+    let attributeValue = ``;
+
+    if (valueStart !== -1) {
+      attributeName = token.slice(0, valueStart)
+      attributeValue = escapeAttribute(token.slice(valueStart + 1, token.length));
+    }
+
+    try {
+      element.setAttribute(attributeName, attributeValue);
+    } catch (error) {
+      if (!(error instanceof DOMException)) {
+        throw error;
+      }
+
+      return createInterpreterError({
+        isNativeException: true,
+        code: `Invalid Attribute Name`,
+        start,
+        end: valueStart === -1 ? end : start + valueStart,
+        query
+      });
+    }
+  }
+
+  for (const branch of branches) {
+    const DOMBranch = transformTreeToDOM(branch, query);
+
+    if (`error` in DOMBranch) {
+      return DOMBranch;
+    }
+
+    element.append(DOMBranch)
+  }
+
+  return element;
+}
+
+function escapeAttribute(value: string): string {
+  let escapedValue = ``;
+
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i];
+
+    if (char === `\\`) {
+      const nextChar = value[i + 1];
+
+      if (nextChar === `\\`
+      || nextChar === `"`) {
+        escapedValue += nextChar;
+        i++;
+        continue;
+      }
+
+      escapedValue += char;
+      continue;
+    }
+
+    escapedValue += char;
+  }
+
+  return escapedValue;
+}
+
+
+
+/*
+
+tag names = branches
+/ nest the following as a child of the previous element.
+\ add the following as a sibling after the previous element.
+\\+ add the following as a sibling after the parent of a preceeding element found at n level.
+
+*/
 
 /*
 
@@ -446,171 +589,48 @@ function createBranches(clearedTokens: string[]) {
 
 */
 
-interface Root {
-  tag: null,
-  classes: null,
-  attributes: null,
-  branches: Branch[]
-}
+/*
 
-export function constructTreeFrom(branches: 
-  Branch[],
-  tagPath: string,
-  query: string
-) {
-  const directives = tagPath.split(/[^/\\]/).filter(element => element.length);
-  const root: Root = {
-    tag: null,
-    classes: null,
-    attributes: null,
-    branches: []
-  }
-  let currentBranch = branches[0];
-  type BranchPath = [Root, Branch, ...Branch[]];
-  let branchPath: BranchPath = [root, branches[0]];
+/div .box model /p .text
 
-  root.branches.push(branches[0]);
-  directives.shift();
+<div class="box" model>
+  <p class="text"></p>
+</div>
 
-  for (let i = 0; i < directives.length; i++) {
-    const branch = branches[i + 1];
+/div .box model \\p .text
 
-    if (directives[i] === `/`) {
-      currentBranch.branches.push(branch);
-    } else {
-      const ascensions = directives[i].length;
+<div class="box" model></div>
+<p> class="text"</p>
 
-      if (ascensions >= branchPath.length) {
-        return createInterpreterError({
-          code: `Invalid Ascension`,
-          start: 0,
-          end: query.length,
-          query
-        });
-      }
+\\div .box model \\p .text
 
-      branchPath.splice(-ascensions, ascensions);
+<div class="box" model></div>
+<p class="text"></p>
 
-      let previousBranch = branchPath[branchPath.length - 1];
+.box model \\p .text
 
-      previousBranch.branches.push(branch);
-    }
+<p class="box" model></p>
+<p class="text"></p>
 
-    currentBranch = branch;
-    branchPath.push(branch);
-  }
+*/
 
-  return root;
-}
+/*
 
-//console.log(
-//  buildTreeFrom(
-//    constructTreeFrom(`/div/div/div/a\\\\\\div/div/b\\c\\\\d\\\\div/e`)
-//  )
-//);
+Tokenizer returns tokens or non-native errors.
 
-// / nest the following as a child of the previous element
-// \ add the following as a sibling after the previous element
-// \\+ add the following as a sibling after
-// the parent of a preceeding element found at n level
-// potentially |+ last tag element repetion
+If tokenizer returned an error, it has returned one of these exclusive error types:
+  1. Unnamed Token Attribute
+  2. Unnamed And Unclosed Token Attribute
+  4. Duplicate Token Attribute Value
+  3. Unclosed Or Unescaped Quote Token Attribute Value
 
-//export function buildTreeFrom(branch: Branch) {
-//	const element = document.createElement(branch.tag);
+1/ Attribute token is unnamed iff it includes double quotes ("") and it doesn't contain a character before their first occurence.
+E. g.
+  a. "value"
+  b. ""
 
-//	for (const child of branch.branches) {
-//		element.append(buildTreeFrom(child));
-//	}
+3/ Attribute token is "unclosed or unescaped" iff it is not unnamed and the count of double quotes ("") which aren't preceded by a backward slash (\) is odd.
 
-//	return element;
-//}
+Attribute value is valid iff it contains a count of unescaped double quote (") character two times.
 
-export function transformTreeToDOM(tree: Branch, query: string): Element | InterpreterErrorMessage {
-  let element: Element;
-
-  try {
-    element = document.createElement(tree.tag);
-  } catch (error) {
-    if (!(error instanceof DOMException)) {
-      throw error;
-    }
-
-    return createInterpreterError({
-      isNativeException: true,
-      code: `Invalid Tag Name`,
-      start: 0,
-      end: query.length,
-      query,
-    });
-  }
-
-  const classes = tree.classes.split(`.`).filter(Boolean);
-
-  element.classList.add(...classes);
-
-  for (const attribute of tree.attributes) {
-    const firstIndexOf = attribute.indexOf(`"`);
-    const lastIndexOf = attribute.lastIndexOf(`"`);
-    let attributeName = attribute; 
-    let attributeValue = ``;
-
-    if (firstIndexOf !== -1) {
-      attributeName = attribute.slice(0, firstIndexOf + 1)
-      attributeValue = escapeAttribute(attribute.slice(firstIndexOf, lastIndexOf + 1));
-    }
-
-    try {
-      element.setAttribute(attributeName, attributeValue);
-    } catch (error) {
-      if (!(error instanceof DOMException)) {
-        throw error;
-      }
-
-      return createInterpreterError({
-        isNativeException: true,
-        code: `Invalid Attribute Name`,
-        start: 0,
-        end: query.length,
-        query,
-      });
-    }
-  }
-
-  for (const branch of tree.branches) {
-    const DOMBranch = transformTreeToDOM(branch, query);
-
-    if (`error` in DOMBranch) {
-      return DOMBranch;
-    }
-
-    element.append(DOMBranch)
-  }
-
-  return element;
-}
-
-function escapeAttribute(value: string): string {
-  let escapedValue = ``;
-
-  for (let i = 0; i < value.length; i++) {
-    const char = value[i];
-
-    if (char === `\\`) {
-      const nextChar = value[i + 1];
-
-      if (nextChar === `\\`
-      || nextChar === `"`) {
-        escapedValue += nextChar;
-        i++;
-        continue;
-      }
-
-      escapedValue += char;
-      continue;
-    }
-
-    escapedValue += char;
-  }
-
-  return escapedValue;
-}
+*/
