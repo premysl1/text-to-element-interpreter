@@ -28,9 +28,9 @@ export function createElementFrom(query: string): Element | InterpreterErrorMess
   }
 
   if (tree.branches.length === 1) {
-    return transformTreeToDOM(tree.branches[0], query);
+    return createDOMFromTree(tree.branches[0], query);
   } else {
-    return tree.branches.map(branch => transformTreeToDOM(branch, query))
+    return tree.branches.map(branch => createDOMFromTree(branch, query))
   }
 }
 
@@ -72,7 +72,7 @@ interface Token {
   end: number
 }
 
-export function tokenize(query: string): Token[] | InterpreterErrorMessage {
+function tokenize(query: string): Token[] | InterpreterErrorMessage {
   const tokens: Token[] = [];
   let i = 0;
   
@@ -107,26 +107,24 @@ export function tokenize(query: string): Token[] | InterpreterErrorMessage {
 
           if (valueEnd !== -1) {
             return createInterpreterError({
-              code: `Unnamed Attribute Token`,
+              code: `Unnamed Attribute`,
               start: i,
               end: valueEnd + 1,
               query
             });
           } else {
             return createInterpreterError({
-              code: `Unnamed And Unclosed Attribute Token`,
+              code: `Unnamed And Unclosed Attribute`,
               start: i,
               end: query.length,
               query
             });
           }
         }
-      }
-
-      if (char === `"`) {
+      } else if (char === `"`) {
         if (quoteCompletions === 1) {
           return createInterpreterError({
-            code: `Duplicate Attribute Token Value`,
+            code: `Multiple Attribute Values`,
             start: i,
             end: query.length,
             query
@@ -155,7 +153,7 @@ export function tokenize(query: string): Token[] | InterpreterErrorMessage {
 
     if (inQuotes) {
       return createInterpreterError({
-        code: `Unclosed Or Unescaped Quote In Attribute Token Value`,
+        code: `Unclosed Or Unescaped Quote In Attribute Value`,
         start: typeof quoteStart === `number` ? quoteStart : 0,
         end: query.length,
         query,
@@ -172,7 +170,7 @@ export function tokenize(query: string): Token[] | InterpreterErrorMessage {
   return tokens;
 }
 
-export function validate(tokens: Token[], query: string): {} | InterpreterErrorMessage {
+function validate(tokens: Token[], query: string): {} | InterpreterErrorMessage {
   let tagTokenHasClassToken = false;
   const attributesSet = new Set();
 
@@ -190,12 +188,13 @@ export function validate(tokens: Token[], query: string): {} | InterpreterErrorM
       tagTokenHasClassToken = false;
       attributesSet.clear();
 
-      if (token === `/`) {
-        return createDefaultInterpreterError(`Empty Tag Token`);
+      if (token === `/`
+      || token === `\\`) {
+        return createDefaultInterpreterError(`Empty Tag`);
       } else if (token.endsWith(`/`)
              || token.endsWith(`\\`)) {
         return createInterpreterError({
-          code: `Trailing Forward Slash In Tag Token`,
+          code: `Trailing Forward Slash In Tag`,
           start: end - 1,
           end,
           query
@@ -203,27 +202,27 @@ export function validate(tokens: Token[], query: string): {} | InterpreterErrorM
       }
     } else if (token.startsWith(`.`)) {
       if (token === `.`) {
-        return createDefaultInterpreterError(`Empty Class Token`);
+        return createDefaultInterpreterError(`Empty Class`);
       }
       
       const indexOfDoubleDot = token.indexOf(`..`);
 
       if (indexOfDoubleDot !== -1) {
         return createInterpreterError({
-          code: `Double Dot Sequence Class Token`,
+          code: `Double Dot Sequence In Class`,
           start: start + indexOfDoubleDot,
           end: start + indexOfDoubleDot + `..`.length,
           query
         });
       } else if (token.endsWith(`.`)) {
         return createInterpreterError({
-          code: `Trailing Dot In Class Token`,
+          code: `Trailing Dot In Class`,
           start: end - 1,
           end,
           query
         });
       } else if (tagTokenHasClassToken) {
-        return createDefaultInterpreterError(`Multiple Class Tokens For One Tag Token`);
+        return createDefaultInterpreterError(`Multiple Classes`);
       }
 
       const classes = token.split(`.`).filter(Boolean);
@@ -233,7 +232,7 @@ export function validate(tokens: Token[], query: string): {} | InterpreterErrorM
       for (const className of classes) {
         if (seen.has(className)) {
           return createInterpreterError({
-            code: `Duplicate Class Names In Class Token`,
+            code: `Duplicate Class Names In Class`,
             start: nameStart,
             end: nameStart + className.length,
             query
@@ -274,11 +273,11 @@ export function validate(tokens: Token[], query: string): {} | InterpreterErrorM
       attributeName = attributeName.toLowerCase();
 
       if (attributeName === `class`) {
-        return createDefaultInterpreterError(`Class Attribute In Attribute Token`);
+        return createDefaultInterpreterError(`Class Attribute In Attribute`);
       }
 
       if (attributesSet.has(attributeName)) {
-        return createDefaultInterpreterError(`Duplicate Attribute Name In Attribute token`);
+        return createDefaultInterpreterError(`Duplicate Attribute Name`);
       }
 
       attributesSet.add(attributeName);
@@ -371,7 +370,7 @@ interface Root {
   branches: Branch[]
 }
 
-export function constructTreeFrom(branches: 
+function constructTreeFrom(branches: 
   Branch[],
   tokens: Token[],
   query: string
@@ -415,7 +414,7 @@ export function constructTreeFrom(branches:
 
       if (ascensions >= branchPath.length) {
         return createInterpreterError({
-          code: `Tree Ascension Directive Went Below Root`,
+          code: `Tree Ascension Went Below Root`,
           start: directives[i].start,
           end: directives[i].end,
           query
@@ -436,7 +435,7 @@ export function constructTreeFrom(branches:
   return root;
 }
 
-export function transformTreeToDOM(
+function createDOMFromTree(
   {
     tag,
     classes,
@@ -450,10 +449,6 @@ export function transformTreeToDOM(
   try {
     element = document.createElement(tag.name);
   } catch (error) {
-    if (!(error instanceof DOMException)) {
-      throw error;
-    }
-
     return createInterpreterError({
       isNativeException: true,
       code: `Invalid Tag Name`,
@@ -476,16 +471,12 @@ export function transformTreeToDOM(
 
     if (valueStart !== -1) {
       attributeName = token.slice(0, valueStart)
-      attributeValue = escapeAttribute(token.slice(valueStart + 1, token.length));
+      attributeValue = escapeAttribute(token.slice(valueStart + 1, token.length - 1));
     }
 
     try {
       element.setAttribute(attributeName, attributeValue);
     } catch (error) {
-      if (!(error instanceof DOMException)) {
-        throw error;
-      }
-
       return createInterpreterError({
         isNativeException: true,
         code: `Invalid Attribute Name`,
@@ -497,7 +488,7 @@ export function transformTreeToDOM(
   }
 
   for (const branch of branches) {
-    const DOMBranch = transformTreeToDOM(branch, query);
+    const DOMBranch = createDOMFromTree(branch, query);
 
     if (`error` in DOMBranch) {
       return DOMBranch;
@@ -534,99 +525,3 @@ function escapeAttribute(value: string): string {
 
   return escapedValue;
 }
-
-
-
-/*
-
-tag names = branches
-/ nest the following as a child of the previous element.
-\ add the following as a sibling after the previous element.
-\\+ add the following as a sibling after the parent of a preceeding element found at n level.
-
-*/
-
-/*
-
-/div/header/h1\p\\main/section/h2\p\ul/li\li\\\aside/h2\p\\\footer/p\nav/a\a
-
-/div/header/h1\\p\\\\main/section/h2\\p\\ul/li\\li\\\\\\aside/h2\\p\\\\\\footer/p\\nav/a\\a
-
-<div>
-	<header>
-		<h1></h1>
-		<p></p>
-	</header>
-
-	<main>
-		<section>
-			<h2></h2>
-			<p></p>
-			<ul>
-				<li></li>
-				<li></li>
-			</ul>
-		</section>
-
-		<aside>
-			<h2></h2>
-			<p></p>
-		</aside>
-	</main>
-
-	<footer>
-		<p></p>
-		<nav>
-			<a></a>
-			<a></a>
-		</nav>
-	</footer>
-</div>
-
-*/
-
-/*
-
-/div .box model /p .text
-
-<div class="box" model>
-  <p class="text"></p>
-</div>
-
-/div .box model \\p .text
-
-<div class="box" model></div>
-<p> class="text"</p>
-
-\\div .box model \\p .text
-
-<div class="box" model></div>
-<p class="text"></p>
-
-.box model \\p .text
-
-<p class="box" model></p>
-<p class="text"></p>
-
-*/
-
-/*
-
-Tokenizer returns tokens or non-native errors.
-
-If tokenizer returned an error, it has returned one of these exclusive error types:
-  1. Unnamed Token Attribute
-  2. Unnamed And Unclosed Token Attribute
-  4. Duplicate Token Attribute Value
-  3. Unclosed Or Unescaped Quote Token Attribute Value
-
-1/ Attribute token is unnamed iff it includes double quotes ("") and it doesn't contain a character before their first occurence.
-E. g.
-  a. "value"
-  b. ""
-
-3/ Attribute token is "unclosed or unescaped" iff it is not unnamed and the count of double quotes ("") which aren't preceded by a backward slash (\) is odd.
-
-Attribute value is valid iff it contains a count of unescaped double quote (") character two times.
-
-*/

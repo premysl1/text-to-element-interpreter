@@ -1,14 +1,10 @@
 'use client';
 
 import { useEffect } from 'react';
-import {createElementFrom, buildTreeFrom, constructTreeFrom, tokenize, validate} from './text-to-element-interpreter';
+import {createElementFrom} from './text-to-element-interpreter';
 
 export default function Showcase() {
   useEffect(() => {
-    //window.buildTreeFrom = buildTreeFrom;
-    //window.constructTreeFrom = constructTreeFrom;
-    window.tokenize = tokenize;
-    window.validate = validate;
     window.createElementFrom = createElementFrom; 
   });
 
