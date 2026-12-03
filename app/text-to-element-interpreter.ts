@@ -1,8 +1,9 @@
 import createElementWithText from "./createElementWithText";
 
-export function createElementFrom(query: string): Element | InterpreterErrorMessage | (Element | InterpreterErrorMessage)[] {
-  if (query === ``
-  || /^[\s]+$/.test(query)) {
+export default function createElementFrom(
+  query: string,
+): Element | InterpreterErrorMessage | (Element | InterpreterErrorMessage)[] {
+  if (query === `` || /^[\s]+$/.test(query)) {
     return document.createElement(`p`);
   }
 
@@ -16,7 +17,7 @@ export function createElementFrom(query: string): Element | InterpreterErrorMess
 
   const result = validate(tokens, query);
 
-  if (`error` in result) {
+  if (typeof result === `object` && `error` in result) {
     return result;
   }
 
@@ -30,32 +31,30 @@ export function createElementFrom(query: string): Element | InterpreterErrorMess
   if (tree.branches.length === 1) {
     return createDOMFromTree(tree.branches[0], query);
   } else {
-    return tree.branches.map(branch => createDOMFromTree(branch, query))
+    return tree.branches.map((branch) => createDOMFromTree(branch, query));
   }
 }
 
 interface InterpreterError {
-  isNativeException?: boolean
-  code: string
-  start: number
-  end: number
-  query: string
+  isNativeException?: boolean;
+  code: string;
+  start: number;
+  end: number;
+  query: string;
 }
 
 interface InterpreterErrorMessage {
-  error: string
-  at: string
+  error: string;
+  at: string;
 }
 
-function createInterpreterError(
-  {
-    isNativeException,
-    code,
-    start,
-    end,
-    query
-  }: InterpreterError
-): InterpreterErrorMessage {
+function createInterpreterError({
+  isNativeException,
+  code,
+  start,
+  end,
+  query,
+}: InterpreterError): InterpreterErrorMessage {
   const type = isNativeException ? `Native Exception` : `Interpreter Error`;
   const error = query.slice(start, end);
   const highlighted = createElementWithText(`code`, error).outerHTML;
@@ -67,15 +66,15 @@ function createInterpreterError(
 }
 
 interface Token {
-  string: string
-  start: number
-  end: number
+  string: string;
+  start: number;
+  end: number;
 }
 
 function tokenize(query: string): Token[] | InterpreterErrorMessage {
   const tokens: Token[] = [];
   let i = 0;
-  
+
   while (i < query.length) {
     if (/\s/.test(query[i])) {
       i++;
@@ -95,11 +94,9 @@ function tokenize(query: string): Token[] | InterpreterErrorMessage {
       }
 
       if (tokenStart === i) {
-        if (char === `/`
-        || char === `\\`
-        || char === `.`) {
+        if (char === `/` || char === `\\` || char === `.`) {
           const match = /\s/.exec(query.slice(i));
-  
+
           i = match !== null ? i + match.index : query.length;
           break;
         } else if (char === `"`) {
@@ -110,14 +107,14 @@ function tokenize(query: string): Token[] | InterpreterErrorMessage {
               code: `Unnamed Attribute`,
               start: i,
               end: valueEnd + 1,
-              query
+              query,
             });
           } else {
             return createInterpreterError({
               code: `Unnamed And Unclosed Attribute`,
               start: i,
               end: query.length,
-              query
+              query,
             });
           }
         }
@@ -127,12 +124,12 @@ function tokenize(query: string): Token[] | InterpreterErrorMessage {
             code: `Multiple Attribute Values`,
             start: i,
             end: query.length,
-            query
+            query,
           });
         }
 
         inQuotes = !inQuotes;
-        
+
         if (inQuotes) {
           quoteStart = i;
         }
@@ -141,8 +138,7 @@ function tokenize(query: string): Token[] | InterpreterErrorMessage {
       } else if (inQuotes && char === `\\`) {
         const nextChar = query[i + 1];
 
-        if (nextChar === `\\`
-        || nextChar === `"`) {
+        if (nextChar === `\\` || nextChar === `"`) {
           i += 2;
           continue;
         }
@@ -170,17 +166,20 @@ function tokenize(query: string): Token[] | InterpreterErrorMessage {
   return tokens;
 }
 
-function validate(tokens: Token[], query: string): {} | InterpreterErrorMessage {
+function validate(
+  tokens: Token[],
+  query: string,
+): `Success` | InterpreterErrorMessage {
   let tagTokenHasClassToken = false;
   const attributesSet = new Set();
 
-  for (const {string: token, start, end} of tokens) {
+  for (const { string: token, start, end } of tokens) {
     function createDefaultInterpreterError(code: string) {
       return createInterpreterError({
         code,
         start,
         end,
-        query
+        query,
       });
     }
 
@@ -188,23 +187,21 @@ function validate(tokens: Token[], query: string): {} | InterpreterErrorMessage 
       tagTokenHasClassToken = false;
       attributesSet.clear();
 
-      if (token === `/`
-      || token === `\\`) {
+      if (token === `/` || token === `\\`) {
         return createDefaultInterpreterError(`Empty Tag`);
-      } else if (token.endsWith(`/`)
-             || token.endsWith(`\\`)) {
+      } else if (token.endsWith(`/`) || token.endsWith(`\\`)) {
         return createInterpreterError({
           code: `Trailing Forward Slash In Tag`,
           start: end - 1,
           end,
-          query
+          query,
         });
       }
     } else if (token.startsWith(`.`)) {
       if (token === `.`) {
         return createDefaultInterpreterError(`Empty Class`);
       }
-      
+
       const indexOfDoubleDot = token.indexOf(`..`);
 
       if (indexOfDoubleDot !== -1) {
@@ -212,14 +209,14 @@ function validate(tokens: Token[], query: string): {} | InterpreterErrorMessage 
           code: `Double Dot Sequence In Class`,
           start: start + indexOfDoubleDot,
           end: start + indexOfDoubleDot + `..`.length,
-          query
+          query,
         });
       } else if (token.endsWith(`.`)) {
         return createInterpreterError({
           code: `Trailing Dot In Class`,
           start: end - 1,
           end,
-          query
+          query,
         });
       } else if (tagTokenHasClassToken) {
         return createDefaultInterpreterError(`Multiple Classes`);
@@ -235,7 +232,7 @@ function validate(tokens: Token[], query: string): {} | InterpreterErrorMessage 
             code: `Duplicate Class Names In Class`,
             start: nameStart,
             end: nameStart + className.length,
-            query
+            query,
           });
         }
 
@@ -261,15 +258,14 @@ function validate(tokens: Token[], query: string): {} | InterpreterErrorMessage 
             code: `Empty Attribute Value`,
             start: start + firstQuote,
             end: start + lastQuote + 1,
-            query
+            query,
           });
         }
       }
 
       const valueStart = token.indexOf(`"`);
-      let attributeName = valueStart === -1
-        ? token
-        : token.slice(0, valueStart);
+      let attributeName =
+        valueStart === -1 ? token : token.slice(0, valueStart);
       attributeName = attributeName.toLowerCase();
 
       if (attributeName === `class`) {
@@ -284,30 +280,30 @@ function validate(tokens: Token[], query: string): {} | InterpreterErrorMessage 
     }
   }
 
-  return {};
+  return `Success`;
 }
 
 interface Branch {
   tag: {
-	  name: string,
-	  start: number,
-	  end: number
-  },
+    name: string;
+    start: number;
+    end: number;
+  };
   classes: {
-    token: string,
-    start: number,
-    end: number
-  },
+    token: string;
+    start: number;
+    end: number;
+  };
   attributes: {
-    token: string,
-    start: number,
-    end: number
-  }[],
-  branches: Branch[]
+    token: string;
+    start: number;
+    end: number;
+  }[];
+  branches: Branch[];
 }
 
 function createBranches(tokens: Token[]): Branch[] {
-  function createBranch({name = `p`, start = -1, end = -1} = {}): Branch {
+  function createBranch({ name = `p`, start = -1, end = -1 } = {}): Branch {
     return {
       tag: {
         name,
@@ -317,11 +313,11 @@ function createBranches(tokens: Token[]): Branch[] {
       classes: {
         token: ``,
         start: -1,
-        end: -1
+        end: -1,
       },
       attributes: [],
-      branches: []
-    }
+      branches: [],
+    };
   }
 
   const branches: Branch[] = [];
@@ -338,15 +334,15 @@ function createBranches(tokens: Token[]): Branch[] {
     const token = tokens[i];
 
     if (/^[/\\]/.test(token.string)) {
-      const tagNames = [...token.string.matchAll(/[^/\\]+/g)].map(match => ({
+      const tagNames = [...token.string.matchAll(/[^/\\]+/g)].map((match) => ({
         name: match[0],
         start: token.start + match.index,
-        end: token.start + match.index + match[0].length
+        end: token.start + match.index + match[0].length,
       }));
-      const tokenBranches = tagNames.map(tag => {
+      const tokenBranches = tagNames.map((tag) => {
         const branch = createBranch(tag);
 
-        branches.push(branch)
+        branches.push(branch);
         return branch;
       });
 
@@ -356,7 +352,7 @@ function createBranches(tokens: Token[]): Branch[] {
       currentBranch.classes.start = token.start;
       currentBranch.classes.end = token.end;
     } else {
-      currentBranch.attributes.push({token: token.string, ...token});
+      currentBranch.attributes.push({ token: token.string, ...token });
     }
   }
 
@@ -364,27 +360,27 @@ function createBranches(tokens: Token[]): Branch[] {
 }
 
 interface Root {
-  tag: null,
-  classes: null,
-  attributes: null,
-  branches: Branch[]
+  tag: null;
+  classes: null;
+  attributes: null;
+  branches: Branch[];
 }
 
-function constructTreeFrom(branches: 
-  Branch[],
+function constructTreeFrom(
+  branches: Branch[],
   tokens: Token[],
-  query: string
+  query: string,
 ): Root | InterpreterErrorMessage {
-  const tagTokens = tokens.filter(token => /^[/\\]/.test(token.string));
+  const tagTokens = tokens.filter((token) => /^[/\\]/.test(token.string));
   const directives = [];
 
-  for (const {string, start} of tagTokens) {
+  for (const { string, start } of tagTokens) {
     directives.push(
-      ...[...string.matchAll(/[/\\]+/g)].map(match => ({
+      ...[...string.matchAll(/[/\\]+/g)].map((match) => ({
         directive: match[0],
         start: start + match.index,
-        end: start + match.index + match[0].length
-      }))
+        end: start + match.index + match[0].length,
+      })),
     );
   }
 
@@ -392,11 +388,11 @@ function constructTreeFrom(branches:
     tag: null,
     classes: null,
     attributes: null,
-    branches: []
-  }
+    branches: [],
+  };
   let currentBranch = branches[0];
   type BranchPath = [Root, Branch, ...Branch[]];
-  let branchPath: BranchPath = [root, branches[0]];
+  const branchPath: BranchPath = [root, branches[0]];
 
   root.branches.push(branches[0]);
   // if first token is a tag token
@@ -417,13 +413,13 @@ function constructTreeFrom(branches:
           code: `Tree Ascension Went Below Root`,
           start: directives[i].start,
           end: directives[i].end,
-          query
+          query,
         });
       }
 
       branchPath.splice(-ascensions, ascensions);
 
-      let previousBranch = branchPath[branchPath.length - 1];
+      const previousBranch = branchPath[branchPath.length - 1];
 
       previousBranch.branches.push(branch);
     }
@@ -436,53 +432,50 @@ function constructTreeFrom(branches:
 }
 
 function createDOMFromTree(
-  {
-    tag,
-    classes,
-    attributes,
-    branches
-  }: Branch,
-  query: string
+  { tag, classes, attributes, branches }: Branch,
+  query: string,
 ): Element | InterpreterErrorMessage {
   let element: Element;
 
   try {
     element = document.createElement(tag.name);
-  } catch (error) {
+  } catch (_) {
     return createInterpreterError({
       isNativeException: true,
       code: `Invalid Tag Name`,
       start: tag.start,
       end: tag.end,
-      query
+      query,
     });
   }
 
   if (classes.token.length) {
     const classNames = classes.token.split(`.`).filter(Boolean);
-  
+
     element.classList.add(...classNames);
   }
 
-  for (const {token, start, end} of attributes) {
+  for (const { token, start, end } of attributes) {
     const valueStart = token.indexOf(`"`);
-    let attributeName = token; 
+    let attributeName = token;
     let attributeValue = ``;
 
     if (valueStart !== -1) {
-      attributeName = token.slice(0, valueStart)
-      attributeValue = escapeAttribute(token.slice(valueStart + 1, token.length - 1));
+      attributeName = token.slice(0, valueStart);
+      attributeValue = escapeAttribute(
+        token.slice(valueStart + 1, token.length - 1),
+      );
     }
 
     try {
       element.setAttribute(attributeName, attributeValue);
-    } catch (error) {
+    } catch (_) {
       return createInterpreterError({
         isNativeException: true,
         code: `Invalid Attribute Name`,
         start,
         end: valueStart === -1 ? end : start + valueStart,
-        query
+        query,
       });
     }
   }
@@ -494,7 +487,7 @@ function createDOMFromTree(
       return DOMBranch;
     }
 
-    element.append(DOMBranch)
+    element.append(DOMBranch);
   }
 
   return element;
@@ -509,8 +502,7 @@ function escapeAttribute(value: string): string {
     if (char === `\\`) {
       const nextChar = value[i + 1];
 
-      if (nextChar === `\\`
-      || nextChar === `"`) {
+      if (nextChar === `\\` || nextChar === `"`) {
         escapedValue += nextChar;
         i++;
         continue;
