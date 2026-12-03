@@ -1,25 +1,24 @@
-'use client';
+import Terminal from "./Terminal";
 
-import { useEffect } from 'react';
-import {createElementFrom} from './text-to-element-interpreter';
-
-export default function Showcase() {
-  useEffect(() => {
-    window.createElementFrom = createElementFrom; 
-  });
-
+export default function Page() {
   return (
-    <main>
+    <main id="Interpreter">
       <hgroup>
         <h1>Text-to-Element-Interpreter</h1>
         <p>
-          Write a single line of text to create a HTML element with classes and
-          attributes.
+          Write a single line of text to create HTML element trees with classes
+          and attributes.
+        </p>
+        <p>
+          Serialized output is printed below, and not serialized pretty output
+          is printed in DevTools Console, due to JavaScript lacking a native way
+          to display HTML elements.
+        </p>
+        <p>
+          <a href="/specification">Read the interpreter specification</a>
         </p>
       </hgroup>
-      <section>
-        <h2>Output</h2>
-      </section>
+      <Terminal />
     </main>
   );
 }
