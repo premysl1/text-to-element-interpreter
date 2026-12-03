@@ -1,4 +1,4 @@
-export default function createElementWithText(
+export default function createHTMLElementWithText(
   tag: string,
   text: string,
 ): Element {

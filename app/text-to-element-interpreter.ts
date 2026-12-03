@@ -1,4 +1,4 @@
-import createElementWithText from "./createElementWithText";
+import createElementWithText from "./createHTMLElementWithText";
 
 export default function createElementFrom(
   query: string,
