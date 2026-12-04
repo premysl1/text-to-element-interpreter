@@ -17,9 +17,11 @@ export default function createElementFrom(
 
   const result = validate(tokens, query);
 
-  if (typeof result === `object` && `error` in result) {
+  if (typeof result === `object`) {
     return result;
   }
+
+  insertDivs(tokens);
 
   const branches = createBranches(tokens);
   const tree = constructTreeFrom(branches, tokens, query);
@@ -169,7 +171,7 @@ function tokenize(query: string): Token[] | InterpreterErrorMessage {
 function validate(
   tokens: Token[],
   query: string,
-): `Success` | InterpreterErrorMessage {
+): void | InterpreterErrorMessage {
   let tagTokenHasClassToken = false;
   const attributesSet = new Set();
 
@@ -279,8 +281,22 @@ function validate(
       attributesSet.add(attributeName);
     }
   }
+}
 
-  return `Success`;
+function insertDivs(tokens: Token[]): void {
+  for (const token of tokens) {
+    let inserted = ``;
+    let lastIndex = 0;
+  
+    for (const match of token.string.matchAll(/\/\/+/g)) {
+      inserted += token.string.slice(lastIndex, match.index);
+      inserted += match[0].split(``).join(`div`);
+  
+      lastIndex = match.index + match[0].length;
+    }
+  
+    token.string = inserted + token.string.slice(lastIndex);
+  }
 }
 
 interface Branch {
