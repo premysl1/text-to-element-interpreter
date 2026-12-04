@@ -91,9 +91,6 @@ export default function SpecificationPage() {
               It consists of only a <code>/</code> or only a <code>\</code>.
             </li>
             <li>
-              Its last character is a <code>/</code> or a <code>\</code>.
-            </li>
-            <li>
               One of its ascension directives would move the element below the
               root.
             </li>
@@ -187,6 +184,14 @@ export default function SpecificationPage() {
           A sibling of the root element is another root element. If a query
           creates more than one root, <code>createElementFrom</code> returns an
           array in root order.
+        </p>
+        <p>
+          In a tag token, each adjacent pair of forward slashes inserts a{" "}
+          <code>div</code> between the surrounding tag directives. A tag token
+          ending in <code>/</code> inserts a final <code>div</code>. For example,
+          <code>/section//p/</code> is interpreted as{" "}
+          <code>/section/div/p/div</code>. These insertions do not affect
+          attribute values or class tokens.
         </p>
       </section>
       <section>

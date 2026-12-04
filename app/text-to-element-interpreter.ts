@@ -191,13 +191,6 @@ function validate(
 
       if (token === `/` || token === `\\`) {
         return createDefaultInterpreterError(`Empty Tag`);
-      } else if (token.endsWith(`/`) || token.endsWith(`\\`)) {
-        return createInterpreterError({
-          code: `Trailing Forward Slash In Tag`,
-          start: end - 1,
-          end,
-          query,
-        });
       }
     } else if (token.startsWith(`.`)) {
       if (token === `.`) {
@@ -285,10 +278,15 @@ function validate(
 
 function insertDivs(tokens: Token[]): void {
   for (const token of tokens) {
+    if (!/^[/\\]/.test(token.string)) {
+      continue;
+    }
+
     let inserted = ``;
     let lastIndex = 0;
-  
-    for (const match of token.string.matchAll(/\/\/+/g)) {
+    const matches = token.string.matchAll(/\/\/+/g);
+
+    for (const match of matches) {
       inserted += token.string.slice(lastIndex, match.index);
       inserted += match[0].split(``).join(`div`);
   
@@ -296,6 +294,10 @@ function insertDivs(tokens: Token[]): void {
     }
   
     token.string = inserted + token.string.slice(lastIndex);
+
+    if (/[/\\]$/.test(token.string)) {
+      token.string = token.string + `div`;
+    }
   }
 }
 
