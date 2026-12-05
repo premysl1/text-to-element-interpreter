@@ -15,16 +15,22 @@ export default function createElementFrom(
     return tokens;
   }
 
-  const result = validate(tokens, query);
+  query = tokens.join(` `);
+
+  const measuredTokens = measure(tokens);
+  const result = validate(measuredTokens, query);
 
   if (typeof result === `object`) {
     return result;
   }
 
-  insertDivs(tokens);
+  const insertedTokens = insertDivs(measuredTokens);
 
-  const branches = createBranches(tokens);
-  const tree = constructTreeFrom(branches, tokens, query);
+  query = tokens.join(` `);
+
+  const measuredInsertedTokens = measure(insertedTokens);
+  const branches = createBranches(measuredInsertedTokens);
+  const tree = constructTreeFrom(branches, measuredInsertedTokens, query);
 
   if (`error` in tree) {
     return tree;
@@ -73,8 +79,8 @@ interface Token {
   end: number;
 }
 
-function tokenize(query: string): Token[] | InterpreterErrorMessage {
-  const tokens: Token[] = [];
+function tokenize(query: string): string[] | InterpreterErrorMessage {
+  const tokens = [];
   let i = 0;
 
   while (i < query.length) {
@@ -158,14 +164,27 @@ function tokenize(query: string): Token[] | InterpreterErrorMessage {
       });
     }
 
-    tokens.push({
-      string: query.slice(tokenStart, i),
-      start: tokenStart,
-      end: i,
-    });
+    tokens.push(query.slice(tokenStart, i));
   }
 
   return tokens;
+}
+
+function measure(tokens: string[]): Token[] {
+  const measuredTokens: Token[] = [];
+  let nextStart = 0;
+
+  for (const token of tokens) {
+    measuredTokens.push({
+      string: token,
+      start: nextStart,
+      end: nextStart + token.length
+    });
+
+    nextStart = nextStart + token.length + 1; // add single whitescape
+  }
+
+  return measuredTokens;
 }
 
 function validate(
@@ -189,7 +208,8 @@ function validate(
       tagTokenHasClassToken = false;
       attributesSet.clear();
 
-      if (token === `/` || token === `\\`) {
+      if (token === `/`
+      || token === `\\`) {
         return createDefaultInterpreterError(`Empty Tag`);
       }
     } else if (token.startsWith(`.`)) {
@@ -276,9 +296,15 @@ function validate(
   }
 }
 
-function insertDivs(tokens: Token[]): void {
-  for (const token of tokens) {
-    if (!/^[/\\]/.test(token.string)) {
+function insertDivs(tokens: Token[]): string[] {
+  const insertedTokens = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]; 
+
+    if (/^[^/\\]/.test(token.string)) {
+      insertedTokens.push(token.string);
+
       continue;
     }
 
@@ -293,12 +319,16 @@ function insertDivs(tokens: Token[]): void {
       lastIndex = match.index + match[0].length;
     }
   
-    token.string = inserted + token.string.slice(lastIndex);
+    let insertedString = inserted + token.string.slice(lastIndex);
 
-    if (/[/\\]$/.test(token.string)) {
-      token.string = token.string + `div`;
+    if (/[/\\]$/.test(insertedString)) {
+      insertedString = insertedString + `div`;
     }
+
+    insertedTokens.push(insertedString);
   }
+
+  return insertedTokens;
 }
 
 interface Branch {

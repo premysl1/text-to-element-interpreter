@@ -188,10 +188,9 @@ export default function SpecificationPage() {
         <p>
           In a tag token, each adjacent pair of forward slashes inserts a{" "}
           <code>div</code> between the surrounding tag directives. A tag token
-          ending in <code>/</code> inserts a final <code>div</code>. For example,
-          <code>/section//p/</code> is interpreted as{" "}
-          <code>/section/div/p/div</code>. These insertions do not affect
-          attribute values or class tokens.
+          ending in a forward slash or backslash inserts a final <code>div</code>.
+          For example, <code>/section//p/</code> is interpreted as{" "}
+          <code>/section/div/p/div</code>.
         </p>
       </section>
       <section>
