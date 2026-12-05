@@ -74,7 +74,7 @@ function createInterpreterError({
 }
 
 interface Token {
-  string: string;
+  text: string;
   start: number;
   end: number;
 }
@@ -176,7 +176,7 @@ function measure(tokens: string[]): Token[] {
 
   for (const token of tokens) {
     measuredTokens.push({
-      string: token,
+      text: token,
       start: nextStart,
       end: nextStart + token.length
     });
@@ -194,7 +194,7 @@ function validate(
   let tagTokenHasClassToken = false;
   const attributesSet = new Set();
 
-  for (const { string: token, start, end } of tokens) {
+  for (const { text: token, start, end } of tokens) {
     function createDefaultInterpreterError(code: string) {
       return createInterpreterError({
         code,
@@ -302,30 +302,30 @@ function insertDivs(tokens: Token[]): string[] {
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]; 
 
-    if (/^[^/\\]/.test(token.string)) {
-      insertedTokens.push(token.string);
+    if (/^[^/\\]/.test(token.text)) {
+      insertedTokens.push(token.text);
 
       continue;
     }
 
     let inserted = ``;
     let lastIndex = 0;
-    const matches = token.string.matchAll(/\/\/+/g);
+    const matches = token.text.matchAll(/\/\/+/g);
 
     for (const match of matches) {
-      inserted += token.string.slice(lastIndex, match.index);
+      inserted += token.text.slice(lastIndex, match.index);
       inserted += match[0].split(``).join(`div`);
   
       lastIndex = match.index + match[0].length;
     }
   
-    let insertedString = inserted + token.string.slice(lastIndex);
+    let insertedText = inserted + token.text.slice(lastIndex);
 
-    if (/[/\\]$/.test(insertedString)) {
-      insertedString = insertedString + `div`;
+    if (/[/\\]$/.test(insertedText)) {
+      insertedText = insertedText + `div`;
     }
 
-    insertedTokens.push(insertedString);
+    insertedTokens.push(insertedText);
   }
 
   return insertedTokens;
@@ -371,7 +371,7 @@ function createBranches(tokens: Token[]): Branch[] {
   const branches: Branch[] = [];
   let currentBranch!: Branch;
 
-  if (!/^[/\\]/.test(tokens[0].string)) {
+  if (!/^[/\\]/.test(tokens[0].text)) {
     const branch = createBranch();
 
     branches.push(branch);
@@ -381,8 +381,8 @@ function createBranches(tokens: Token[]): Branch[] {
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
 
-    if (/^[/\\]/.test(token.string)) {
-      const tagNames = [...token.string.matchAll(/[^/\\]+/g)].map((match) => ({
+    if (/^[/\\]/.test(token.text)) {
+      const tagNames = [...token.text.matchAll(/[^/\\]+/g)].map((match) => ({
         name: match[0],
         start: token.start + match.index,
         end: token.start + match.index + match[0].length,
@@ -395,12 +395,12 @@ function createBranches(tokens: Token[]): Branch[] {
       });
 
       currentBranch = tokenBranches[0];
-    } else if (token.string.startsWith(`.`)) {
-      currentBranch.classes.token = token.string;
+    } else if (token.text.startsWith(`.`)) {
+      currentBranch.classes.token = token.text;
       currentBranch.classes.start = token.start;
       currentBranch.classes.end = token.end;
     } else {
-      currentBranch.attributes.push({ token: token.string, ...token });
+      currentBranch.attributes.push({ token: token.text, ...token });
     }
   }
 
@@ -419,12 +419,12 @@ function constructTreeFrom(
   tokens: Token[],
   query: string,
 ): Root | InterpreterErrorMessage {
-  const tagTokens = tokens.filter((token) => /^[/\\]/.test(token.string));
+  const tagTokens = tokens.filter((token) => /^[/\\]/.test(token.text));
   const directives = [];
 
-  for (const { string, start } of tagTokens) {
+  for (const { text, start } of tagTokens) {
     directives.push(
-      ...[...string.matchAll(/[/\\]+/g)].map((match) => ({
+      ...[...text.matchAll(/[/\\]+/g)].map((match) => ({
         directive: match[0],
         start: start + match.index,
         end: start + match.index + match[0].length,
@@ -443,8 +443,7 @@ function constructTreeFrom(
   const branchPath: BranchPath = [root, branches[0]];
 
   root.branches.push(branches[0]);
-  // if first token is a tag token
-  if (branches[0].tag.start !== -1) {
+  if (branches[0].tag.start !== -1) { // if first token is a tag token
     directives.shift();
   }
 
